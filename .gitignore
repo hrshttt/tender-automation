@@ -1,0 +1,8 @@
+.env
+node_modules/
+client_docs/
+*.json
+*.pdf
+__pycache__/
+.venv/
+.next/
