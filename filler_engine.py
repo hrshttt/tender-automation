@@ -2,6 +2,7 @@ import fitz
 import json
 import os
 import sys
+import argparse
 from pydantic import BaseModel, Field
 from google import genai
 from rich.console import Console
@@ -47,13 +48,28 @@ def main():
                 
     console.print(f"[cyan]Loaded Master Profile[/cyan] -> Name: {legal_name} | PAN: {pan} | GSTIN: {gstin}")
     
-    # "Let's run a test on Page 12 (The Profile) first to check the alignment."
+    parser = argparse.ArgumentParser(description="Webier Auto-Filler Engine")
+    parser.add_argument("--file", required=True, help="Path to the Tender PDF document")
+    args = parser.parse_args()
+    
+    pdf_path = args.file
+    basename = os.path.splitext(os.path.basename(pdf_path))[0]
+    
+    # Let's run a test on Page 12 (The Profile) first to check the alignment
     target_page_num = 12
-    pdf_path = "Tender.pdf"
     
     if not os.path.exists(pdf_path):
         console.print(f"[bold red]Cannot find original {pdf_path}[/bold red]")
         sys.exit(1)
+        
+    blueprint_path = f"tender_master_blueprint_{basename}.json"
+    if not os.path.exists(blueprint_path):
+        console.print(f"[bold red]Cannot find blueprint {blueprint_path}. Run tender_parser.py first.[/bold red]")
+        sys.exit(1)
+        
+    with open(blueprint_path, "r", encoding="utf-8") as f:
+        blueprint = json.load(f)
+        console.print(f"[cyan]Loaded Project Blueprint:[/cyan] {blueprint_path}")
         
     doc = fitz.open(pdf_path)
     page_idx = target_page_num - 1
@@ -100,7 +116,7 @@ Raw Extract of Page {target_page_num}:
     for attempt in range(max_retries):
         try:
             response = client.models.generate_content(
-                model='gemini-2.5-flash',
+                model=os.environ.get("MODEL_NAME", "gemini-3.1-flash-lite"),
                 contents=prompt,
                 config={
                     'response_mime_type': 'application/json',
@@ -172,7 +188,7 @@ Raw Extract of Page {target_page_num}:
         color=(0.4, 0.4, 0.4) 
     )
     
-    out_file = "Webier_Final_Bid_BSNL.pdf"
+    out_file = f"Webier_Final_Bid_{basename}.pdf"
     doc.save(out_file)
     console.print(f"\n[bold green]Compilation Complete! Generated output: {out_file}[/bold green]\n")
 

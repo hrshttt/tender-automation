@@ -79,7 +79,7 @@ Document Text:
 {text}
 """
     max_retries = 5
-    current_model = 'gemini-1.5-flash'
+    current_model = os.environ.get("MODEL_NAME", "gemini-3.1-flash-lite")
     for attempt in range(max_retries):
         try:
             response = client.models.generate_content(
@@ -95,12 +95,6 @@ Document Text:
         except Exception as e:
             err_str = str(e)
             if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                if current_model == 'gemini-1.5-flash':
-                    console.print("\n[bold yellow]Model 1.5 Flash Exhausted. Switching to 1.5 Pro for backup.[/bold yellow]")
-                    current_model = 'gemini-1.5-pro'
-                    time.sleep(12)
-                    continue
-                    
                 wait_time = 15
                 match = re.search(r'Retry in (\d+)s', err_str)
                 if match:
@@ -244,7 +238,7 @@ def verify_documents(docs: list[DocumentData]) -> VerificationReport:
     return report
 
 def main():
-    folder_path = "client_docs"
+    folder_path = "uploads/vault"
     if not os.path.exists(folder_path):
         os.makedirs(folder_path)
         console.print(f"[yellow]Created folder '{folder_path}'. Please add sample PDFs and run again.[/yellow]")

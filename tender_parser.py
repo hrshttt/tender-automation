@@ -91,6 +91,35 @@ def check_for_risk_flags(text: str):
     if not flags_found:
         console.print("[green]No primary risk flags (Penalty Clause / Bank Guarantee) detected.[/green]")
 
+def safe_generate_content(client: genai.Client, prompt: str, schema) -> str:
+    import time, re, os
+    model = os.environ.get("MODEL_NAME", "gemini-3.1-flash-lite")
+    for attempt in range(5):
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config={
+                    'response_mime_type': 'application/json',
+                    'response_schema': schema,
+                    'temperature': 0.1,
+                },
+            )
+            return response.text
+        except Exception as e:
+            err_str = str(e)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                wait_time = 15
+                if re.search(r'in (\d+\.\d+)s', err_str):
+                    wait_time = int(float(re.search(r'in (\d+\.\d+)s', err_str).group(1))) + 2
+                console.print(f"[yellow]⚠️ {model} exhausted (Attempt {attempt+1}/5). Cooling down {wait_time}s...[/yellow]")
+                time.sleep(wait_time)
+            else:
+                console.print(f"[red]Model {model} failed: {e}[/red]")
+                break
+    console.print(f"[bold red]❌ AI model {model} completely exhausted.[/bold red]")
+    sys.exit(1)
+
 def extract_tender_data_with_ai(client: genai.Client, text: str) -> TenderBlueprint:
     """Initial extraction pass."""
     console.print("[cyan]Running Initial AI Extraction Pass for Blueprint...[/cyan]")
@@ -102,19 +131,8 @@ def extract_tender_data_with_ai(client: genai.Client, text: str) -> TenderBluepr
         "Tender Document Text:\n"
     )
     
-    try:
-        response = client.models.generate_content(
-            model='gemini-2.5-flash',
-            contents=prompt + text,
-            config={
-                'response_mime_type': 'application/json',
-                'response_schema': TenderBlueprint,
-            },
-        )
-        return TenderBlueprint.model_validate_json(response.text)
-    except Exception as e:
-        console.print(f"[bold red]Failed during initial AI extraction: {e}[/bold red]")
-        sys.exit(1)
+    response_text = safe_generate_content(client, prompt + text, TenderBlueprint)
+    return TenderBlueprint.model_validate_json(response_text)
 
 def run_self_correction_pass(client: genai.Client, text: str, initial_data: TenderBlueprint) -> TenderBlueprint:
     """Self-Correction pass to verify EMD and Submission Date."""
@@ -135,27 +153,15 @@ Original Text:
 {text}
 """
 
-    try:
-        response = client.models.generate_content(
-            model='gemini-2.5-flash',
-            contents=prompt,
-            config={
-                'response_mime_type': 'application/json',
-                'response_schema': TenderBlueprint,
-                'temperature': 0.1,
-            },
-        )
-        return TenderBlueprint.model_validate_json(response.text)
-    except Exception as e:
-        console.print(f"[bold red]Failed during QA verification pass: {e}[/bold red]")
-        sys.exit(1)
+    response_text = safe_generate_content(client, prompt, TenderBlueprint)
+    return TenderBlueprint.model_validate_json(response_text)
 
 def main():
     parser = argparse.ArgumentParser(description="Webier Tender Architect Core Engine (V2)")
-    parser.add_argument("pdf_path", help="Path to the Tender PDF document")
+    parser.add_argument("--file", required=True, help="Path to the Tender PDF document")
     args = parser.parse_args()
 
-    pdf_path = args.pdf_path
+    pdf_path = args.file
     if not os.path.exists(pdf_path):
         console.print(f"[bold red]Error: File '{pdf_path}' not found.[/bold red]")
         sys.exit(1)
@@ -171,13 +177,20 @@ def main():
     text = extract_text_from_pdf(pdf_path)
     check_for_risk_flags(text)
     
+    import time
+    
     # Pass 1
     blueprint_data = extract_tender_data_with_ai(client, text)
+    
+    # API Rate Limit Throttle
+    console.print("[yellow]Throttling (12s) to strictly respect API limits...[/yellow]")
+    time.sleep(12)
     
     # Pass 2 (Verification)
     final_data = run_self_correction_pass(client, text, blueprint_data)
     
-    output_path = "tender_master_blueprint.json"
+    basename = os.path.splitext(os.path.basename(pdf_path))[0]
+    output_path = f"tender_master_blueprint_{basename}.json"
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(final_data.model_dump_json(indent=2))
         
