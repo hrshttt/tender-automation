@@ -8,6 +8,14 @@ const execPromise = util.promisify(exec);
 const PROJECT_ROOT = path.join(process.cwd(), '..');
 const VAULT_DIR = path.join(PROJECT_ROOT, 'uploads', 'vault');
 const TENDERS_DIR = path.join(PROJECT_ROOT, 'uploads', 'tenders');
+const STATUS_FILE = path.join(PROJECT_ROOT, 'data', 'status.json');
+
+async function setStatus(status: 'Processing' | 'Success' | 'Error', message: string = '') {
+    try {
+        await fs.mkdir(path.dirname(STATUS_FILE), { recursive: true });
+        await fs.writeFile(STATUS_FILE, JSON.stringify({ status, message, updated_at: new Date().toISOString() }));
+    } catch (e) { console.error('Failed to update status:', e); }
+}
 
 export async function POST(request: Request) {
   try {
@@ -49,23 +57,32 @@ export async function POST(request: Request) {
         }
     } catch {}
 
+    const projectId = Date.now().toString();
     const command = uploadType === 'tender' 
-        ? `uv run python tender_parser.py --file uploads/tenders/${latestTenderFileName}`
-        : 'uv run python onboarding_processor.py';
+        ? `uv run python tender_parser.py --file uploads/tenders/${latestTenderFileName} --output_dir data/blueprints`
+        : `uv run python onboarding_processor.py --output_dir data/profiles`;
 
     console.log(`[Engine Init] Target Pipeline: ${command}`);
+
+    await setStatus('Processing', `Executing ${uploadType} orchestrator`);
 
     exec(command, { 
         cwd: PROJECT_ROOT,
         env: { ...process.env, GEMINI_API_KEY: process.env.GOOGLE_API_KEY as string } 
-    }, (error, stdout, stderr) => {
-        if (error) console.error(`[Engine Exception]: ${error}`);
-        else console.log(`[Engine Native Output]:\n${stdout}`);
+    }, async (error, stdout, stderr) => {
+        if (error) {
+            console.error(`[Engine Exception]: ${error}`);
+            await setStatus('Error', error.message || stderr || 'Engine execution failed due to API quota logic or crash.');
+        } else {
+            console.log(`[Engine Native Output]:\n${stdout}`);
+            await setStatus('Success', 'Pipeline executed successfully.');
+        }
     });
 
     return NextResponse.json({ 
         success: true, 
-        message: `Node secured. Initiated Python Orchestrator.`
+        projectId,
+        message: `Node secured. Initiated ${uploadType} Orchestrator.`
     });
 
   } catch (error) {

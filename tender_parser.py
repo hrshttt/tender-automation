@@ -75,6 +75,16 @@ def extract_text_from_pdf(pdf_path: str) -> str:
         
     return text
 
+def push_telemetry(progress: int, message: str):
+    import json, os
+    status_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "status.json")
+    try:
+        os.makedirs(os.path.dirname(status_file), exist_ok=True)
+        with open(status_file, "w") as f:
+            json.dump({"status": "Processing", "progress": progress, "message": message}, f)
+    except Exception as e:
+        pass
+
 def check_for_risk_flags(text: str):
     """Scans for risk flags."""
     flags_found = False
@@ -159,6 +169,7 @@ Original Text:
 def main():
     parser = argparse.ArgumentParser(description="Webier Tender Architect Core Engine (V2)")
     parser.add_argument("--file", required=True, help="Path to the Tender PDF document")
+    parser.add_argument("--output_dir", default=".", help="Directory to save the blueprint JSON")
     args = parser.parse_args()
 
     pdf_path = args.file
@@ -174,23 +185,28 @@ def main():
         sys.exit(1)
     client = genai.Client(api_key=api_key)
 
+    push_telemetry(10, "Securely reading tender documents...")
     text = extract_text_from_pdf(pdf_path)
     check_for_risk_flags(text)
     
     import time
     
     # Pass 1
+    push_telemetry(40, "Webier AI mapping legal clauses...")
     blueprint_data = extract_tender_data_with_ai(client, text)
     
     # API Rate Limit Throttle
     console.print("[yellow]Throttling (12s) to strictly respect API limits...[/yellow]")
+    push_telemetry(75, "Finalizing your bidding blueprint...")
     time.sleep(12)
     
     # Pass 2 (Verification)
+    push_telemetry(90, "Executing self-correction verification pass...")
     final_data = run_self_correction_pass(client, text, blueprint_data)
     
     basename = os.path.splitext(os.path.basename(pdf_path))[0]
-    output_path = f"tender_master_blueprint_{basename}.json"
+    os.makedirs(args.output_dir, exist_ok=True)
+    output_path = os.path.join(args.output_dir, f"blueprint_{basename}.json")
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(final_data.model_dump_json(indent=2))
         

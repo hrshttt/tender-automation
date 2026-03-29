@@ -237,7 +237,13 @@ def verify_documents(docs: list[DocumentData]) -> VerificationReport:
 
     return report
 
+import argparse
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output_dir", default=".", help="Directory to save the verified JSON")
+    args = parser.parse_args()
+    
+    os.makedirs(args.output_dir, exist_ok=True)
     folder_path = "uploads/vault"
     if not os.path.exists(folder_path):
         os.makedirs(folder_path)
@@ -288,7 +294,7 @@ def main():
     console.print("\n[bold cyan]Performing Cross-Check Verification...[/bold cyan]")
     final_report = verify_documents(analyzed_docs)
     
-    output_file = "verified_client_profile.json"
+    output_file = os.path.join(args.output_dir, "verified_client_profile.json")
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(final_report.model_dump_json(indent=2))
         

@@ -1,6 +1,8 @@
 .env
 node_modules/
 client_docs/
+uploads/
+data/
 *.json
 *.pdf
 __pycache__/
